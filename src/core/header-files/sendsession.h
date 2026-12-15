@@ -58,39 +58,39 @@ private:
     enum class State { Connecting, AwaitHelloResult, WaitingForPin, Pairing, AwaitPairResult, Sending };
 
     QSslSocket *socket; // sender connection, encrypted with TLS
-    Services services;
-    State state = State :: Connecting;
-    QString peerFingerprint; // read from the TLS handshake
-    QString peerName = "the other device"; // from hello_result
+    Services services; // object that contains the tls certificate, current device name, TrustStore, expected device fingerprint and the timeouts
+    State state = State :: Connecting; // initializing the state to Connecting to start off
+    QString peerFingerprint; // read from the TLS handshake with the connecting device
+    QString peerName = "placeholder_deviceName"; // other device's name - currently has this placeholder
     QString filePath; // the file we are sending
-    QString fileName;
+    QString fileName; // name of the file (obviously)
     QFile *file = nullptr; // will point at the open file to be shared
     qint64 totalSize = 0; // size of the file to be shared in bytes
     qint64 sentSize = 0; // bytes sent from the sender session to the receiver
-    static constexpr int connectTimeoutMs = 10000; // give up after 10 s if nobody answers
+    static constexpr int connectTimeoutMs = 10000; // give up after 10 seconds if nobody answers
     static constexpr qint64 chunkSize = 64 * 1024; // 64 KiB per chunk - slice of data accessed in a particular iteration
     static constexpr qint64 maxQueuedBytes = 256 * 1024; // sets the upper limit on how much unwritten memory is allowed to sit in memory waiting for receiver
     QByteArray receivedBuffer; // to process the sending bytes
     bool reported = false; // status to signal outcome has been reported
     ProgressThrottle progressThrottle; // gate keeper that limits the number of signal to QML
-    QCryptographicHash hash { QCryptographicHash :: Sha256}; //
-    QTimer deadline;      // "give up if nothing happens by then" for the current phase
-    QTimer exchangeTimer; // the whole pairing exchange must finish in time
-    std :: unique_ptr<PairingEngine> engine;
+    QCryptographicHash hash { QCryptographicHash :: Sha256}; // runs the checksum for the file
+    QTimer deadline; // deadline timer for each action/ function upon which the connection is cut off
+    QTimer exchangeTimer; // timer for the 20 rounds game for PIN
+    std :: unique_ptr<PairingEngine> engine; // accounts for the 20 rounds game for the PIN
 
     //methods
 
-    void onEncrypted(); // TLS is ready: check the file, say hello
+    void onEncrypted(); // opens the encrypted file and returns message
     void onDisconnected(); // disconnection handle
     void onSocketError(QAbstractSocket :: SocketError error); // catches sender errors
     void onDeadline(); // a phase took too long
     void onReadyRead(); // activates whenever there is any bytes on the buffer
-    bool handleHelloResult (const QJsonObject &reply);
-    bool handlePairMessage (const QJsonObject &reply);
-    bool handlePairResult (const QJsonObject &reply);
-    void handleFileResult (const QJsonObject &reply);
-    void driveEngine(); // send what the engine wants to send, then wait for the other side
-    void beginFile(); // hello phase done: send the file header and start the body
+    bool handleHelloResult (const QJsonObject &reply); // "ok" => send file; "need pin" => waiting for PIN
+    bool handlePairMessage (const QJsonObject &reply); // status for passing the phase to engine
+    bool handlePairResult (const QJsonObject &reply); // on success, saves device to trusted list
+    void handleFileResult (const QJsonObject &reply); // reporting the result
+    void driveEngine(); // reports the engine messages and waits for reply
+    void beginFile(); // initiates transfer and sends file header
     void sendMore(); // signal to send bytes when some bytes left the queue
     void fail(const QString &reason); // handles the failed signal and updates the report variable (operation status handling)
     void abortWith(const QString &reason); // fail, then drop the connection
