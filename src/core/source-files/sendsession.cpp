@@ -180,39 +180,38 @@ void SendSession :: onReadyRead()
     }
 }
 
+// checks the device response to "hello" frame
 bool SendSession :: handleHelloResult (const QJsonObject &reply)
 {
     if (reply.value("type").toString() != "hello_result" || reply.value("v").toInt() != Protocol :: version) {
         abortWith("Unexpected reply to hello");
         return false;
     }
-    deadline.stop();
+    deadline.stop(); // since the operation is aborted
 
     if (reply.value("name").isString()) {
-        peerName = TrustStore :: cleanName(reply.value("name").toString());
+        peerName = TrustStore :: cleanName(reply.value("name").toString()); // save the readable name to the variable
     }
 
     const QString result = reply.value("status").toString();
 
     if (result == "ok") {
-        // We only believe "ok" for a device WE have on our list. Anything else would let an unknown device
-        // (maybe an impostor at this address) receive our file.
-        if (!services.trust || !services.trust -> isTrusted(peerFingerprint)) {
+        if (!services.trust || !services.trust -> isTrusted(peerFingerprint)) { // check if device is in trusted list or it's fingerprint is trusted
             abortWith("The other device is not paired with this one.");
             return false;
         }
-        emit ready();
-        beginFile();
+        emit ready(); // emit the signal that the receiver is trusted
+        beginFile(); // start the transfer process
         return false;
     }
 
     if (result == "pairing_required") {
         state = State :: WaitingForPin;
-        emit pinNeeded(peerName); // the screen asks for the PIN; the answer comes back through submitPin()
+        emit pinNeeded(peerName); // emit the signal asking for PIN
         return false;
     }
 
-    abortWith(friendlyError(reply.value("code").toString()));
+    abortWith(friendlyError(reply.value("code").toString())); // converts error code into readable text and disconnect
     return false;
 }
 
