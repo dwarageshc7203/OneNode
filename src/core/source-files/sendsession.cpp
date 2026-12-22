@@ -11,11 +11,9 @@
 // SendSession constructor
 SendSession :: SendSession (const QString &host, quint16 port, const QString &filePath, const Services &services, QObject *parent) : QObject(parent), socket(new QSslSocket(this)), services(services), filePath(filePath), fileName(QFileInfo(filePath).fileName())
 {
-    socket -> setSslConfiguration(services.tls); // our ID card + TLS 1.3 only
+    socket -> setSslConfiguration(services.tls);
 
-    // "encrypted" (not "connected") is the moment we may start talking: the TLS handshake is finished
     connect(socket, &QSslSocket :: encrypted, this, &SendSession :: onEncrypted);
-    // the other device's card is self-signed, so TLS complains; we forgive only that (see tlsconfig.h)
     connect(socket, &QSslSocket :: sslErrors, this, [this] (const QList<QSslError> &errors) { TlsConfig :: acceptSelfSigned(socket, errors); });
     connect(socket, &QTcpSocket :: disconnected, this, &SendSession :: onDisconnected);
     connect(socket, &QTcpSocket :: errorOccurred, this, &SendSession :: onSocketError);
@@ -28,11 +26,8 @@ SendSession :: SendSession (const QString &host, quint16 port, const QString &fi
     connect(&exchangeTimer, &QTimer :: timeout, this, &SendSession :: onDeadline);
 
     qDebug() << "Sender session: connecting to: " << host << port;
-    socket -> connectToHostEncrypted(host, port); // connect, then do the TLS handshake
+    socket -> connectToHostEncrypted(host, port);
 
-    // A wrong address often gets no answer at all (no "refused"), and the system would wait for minutes.
-    // So: if the secure connection is still not ready after 10 s (connecting + handshake), report it and give up.
-    // The timer belongs to this session (context "this"), so it disappears if the session is deleted earlier.
     QTimer :: singleShot(connectTimeoutMs, this, [this] {
         if (!socket -> isEncrypted() && !reported) {
             fail("No answer from the other device. Check the address, and that OneNode is open there.");
@@ -48,40 +43,39 @@ SendSession :: ~SendSession()
     qDebug() << "Sender session destroyed";
 }
 
-// TLS is ready. Look at the file first (no point in pairing for a file that cannot be read), then introduce ourselves.
 void SendSession :: onEncrypted()
 {
-    const QFileInfo info(filePath); // gets the path's info
+    const QFileInfo info(filePath); // the file path
 
     if (!info.exists() || !info.isFile()) { // checks if the path exist and points to a file rather than a directory
         abortWith("Sender Session file not found: " + filePath);
         return;
     }
 
-    file = new QFile(filePath, this);
-    if (!file -> open(QIODevice :: ReadOnly)) { // checkes if the file has Read access
-        const QString reason = file -> errorString(); // save the error before init the file to nullptr
-        const QString name = file -> fileName();
-        delete file;
-        file = nullptr; // when the condition fails, we are reinitializing file to point towards nullptr and disconnect
+    file = new QFile(filePath, this); // creating the file within the file path
+    if (!file -> open(QIODevice :: ReadOnly)) { // checkes if the file has read access
+        const QString reason = file -> errorString(); // ssaving the error when accessing file
+        const QString name = file -> fileName(); // the file name
+        delete file; // deleting the corrupt/ unusable file
+        file = nullptr; // reinitialize the file to null pointer
         abortWith("Sender session cannot open this file: " + name + " error: " + reason);
         return;
     }
-    totalSize = file -> size(); // update totalSize with the file's size in bytes
+    totalSize = file -> size(); // update totalSize with the files size in bytes
 
-    // who is on the other end? Read from the certificate of the handshake, never from anything the other side says
-    peerFingerprint = Identity :: fingerprint(socket -> peerCertificate());
-    if (!TrustStore :: isValidFingerprint(peerFingerprint)) {
+    peerFingerprint = Identity :: fingerprint(socket -> peerCertificate()); // read the fingerprint (hash of digital ID) from the other device
+    if (!TrustStore :: isValidFingerprint(peerFingerprint)) { // Check if its a valid fingerprint
         abortWith("The other device did not present a certificate.");
         return;
     }
-    // The nearby list only shows what a device SAYS about itself. If the certificate tells another story,
-    // somebody is pretending: stop before anything (even our name) is sent.
-    if (!services.expectedFingerprint.isEmpty() && services.expectedFingerprint != peerFingerprint) {
+    
+    // The imersonation guard
+    if (!services.expectedFingerprint.isEmpty() && services.expectedFingerprint != peerFingerprint) { // checking if the fingerprint is the same as expected
         abortWith("This is not the device it claims to be, so nothing was sent. Try again, or pair it again.");
         return;
     }
 
+    // building and sending the "hello" frame
     QJsonObject hello;
     hello["v"] = Protocol :: version;
     hello["type"] = "hello";
@@ -89,8 +83,8 @@ void SendSession :: onEncrypted()
     hello["known"] = services.trust && services.trust -> isTrusted(peerFingerprint); // do WE have the other device on our list?
     socket -> write(Protocol :: encodeFrame(hello));
 
-    state = State :: AwaitHelloResult;
-    deadline.start(services.timeouts.helloMs);
+    state = State :: AwaitHelloResult; // change state
+    deadline.start(services.timeouts.helloMs); // start the timer for helloMs reply
 }
 
 void SendSession :: onDisconnected()
@@ -99,6 +93,7 @@ void SendSession :: onDisconnected()
     deleteLater();
 }
 
+// transport failure - host unreachable
 void SendSession :: onSocketError(QAbstractSocket :: SocketError)
 {
     fail(socket -> errorString());
@@ -106,33 +101,34 @@ void SendSession :: onSocketError(QAbstractSocket :: SocketError)
     if (socket -> state() == QAbstractSocket :: UnconnectedState) {
         deleteLater();
     } else {
-        socket -> abort(); // a failed handshake leaves the socket half open: close it (that also ends this session)
+        socket -> abort(); // if no disconnect signal is passed, instant abort to treat half-opened socket (reduces risk of pointless open socket)
     }
 }
 
+// timeout trigger
 void SendSession :: onDeadline()
 {
     abortWith(peerName + " took too long to answer.");
 }
 
-// give up with a reason AND drop the connection
+
+// drops the connection safely
 void SendSession :: abortWith (const QString &reason)
 {
-    fail(reason);
-    deadline.stop();
+    fail(reason); // notifies the reason
+    deadline.stop(); // disarms both the deadline and exchangeTimer
     exchangeTimer.stop();
     socket -> disconnectFromHost();
 }
 
-// ---- reading what the receiver says ----
-
+// runs when the data starts arriving
 void SendSession :: onReadyRead()
 {
     if (reported) { // exactly one reply per session
         return;
     }
 
-    receivedBuffer.append(socket -> readAll());
+    receivedBuffer.append(socket -> readAll()); // adds the bytes to the buffer
 
     // there may be several frames in the buffer (the receiver's last pairing message and pair_result come together)
     while (!reported) {
@@ -146,24 +142,40 @@ void SendSession :: onReadyRead()
             return;
         }
 
-        bool more = false;
+        bool more = false; // decides whether JSON frame can be decoded
         switch (state) {
-        case State :: AwaitHelloResult: more = handleHelloResult(reply); break;
-        case State :: Pairing:          more = handlePairMessage(reply);  break;
-        case State :: AwaitPairResult:  more = handlePairResult(reply);   break;
-        case State :: Sending:          handleFileResult(reply);          return;
+        case State :: AwaitHelloResult:
+            more = handleHelloResult(reply); 
+            break;
+
+        case State :: Pairing:
+            more = handlePairMessage(reply);
+            break;
+
+        case State :: AwaitPairResult:
+            more = handlePairResult(reply);
+            break;
+
+        case State :: Sending:
+            handleFileResult(reply);
+            return;
+
         case State :: WaitingForPin:
+            // intentionally left empty
+            // shares the same case as the below case (fallthrough)
+
         case State :: Connecting:
-            // the receiver has nothing to say yet, except an error that ends the conversation (its own timeout, for example)
+            // when there is an error in the reply stats
             if (reply.value("type").toString() == "pair_result" && reply.value("status").toString() == "error") {
                 abortWith(friendlyError(reply.value("code").toString()));
-            } else {
+            } else { // when there is an unexpected reply (out of all given status/ type)
                 abortWith("Unexpected message from receiver");
             }
             return;
         }
+
         if (!more) {
-            return;
+            return; // wait for more bytes
         }
     }
 }
