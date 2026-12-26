@@ -94,6 +94,7 @@ void PairingEngine :: advance()
     }
 }
 
+// builds the JSON message for the 20 rounds pairing game
 QJsonObject PairingEngine :: makeMessage()
 {
     QJsonObject message;
@@ -106,7 +107,7 @@ QJsonObject PairingEngine :: makeMessage()
 
     const Step step = current();
     if (step == Step :: Commit) {
-        myNonce = nonceSource ? nonceSource(round) : randomBytes(16);
+        myNonce = nonceSource ? nonceSource(round) : randomBytes(16); // storing the random and single use hash
         message["type"] = "pair_commit";
         message["commit"] = QString :: fromLatin1(commitFor(role == Role :: Sender, myNonce, myBit()).toHex());
         advance();
@@ -178,15 +179,15 @@ QString PairingEngine :: formatPin (int pin)
     return digits.left(3) + " " + digits.mid(3);
 }
 
-bool PairingEngine :: parsePin (const QString &text, int &pin)
+bool PairingEngine :: parsePin (const QString &input, int &pin)
 {
-    QString digits = text;
-    digits.remove(' ');
-    static const QRegularExpression sixDigits("^[0-9]{6}$");
-    if (!sixDigits.match(digits).hasMatch()) {
+    QString digits = input;
+    digits.remove(' '); // remove spaces from the input (from the UI)
+    static const QRegularExpression sixDigits("^[0-9]{6}$"); // creating a regex filter to check if the input is 6 digits and just numbers
+    if (!sixDigits.match(digits).hasMatch()) { // checks if the input matches with the regex
         return false;
     }
-    pin = digits.toInt();
+    pin = digits.toInt(); // converts the string input to int
     return true;
 }
 

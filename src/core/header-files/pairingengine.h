@@ -50,7 +50,7 @@ public:
     // PIN helpers (shared by the receiver that makes the PIN and the sender that types it)
     static int generatePin();                              // uniform 0..999999 from a secure random source
     static QString formatPin (int pin);                    // 482913 -> "482 913"
-    static bool parsePin (const QString &text, int &pin);  // "482913" or "482 913" -> true; anything else false
+    static bool parsePin (const QString &input, int &pin);  // "482913" or "482 913" -> true; anything else false
 
     static QByteArray fingerprintBytes (const QString &hex); // 64 hex characters -> 32 bytes (empty if invalid)
 

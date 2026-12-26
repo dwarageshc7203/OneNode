@@ -215,26 +215,30 @@ bool SendSession :: handleHelloResult (const QJsonObject &reply)
     return false;
 }
 
-QString SendSession :: submitPin (const QString &text)
+// bridge between the UI and the pairing engine
+QString SendSession :: submitPin (const QString &input)
 {
     if (state != State :: WaitingForPin || reported) {
         return "There is nothing to pair with right now.";
     }
 
-    int pin = 0;
-    if (!PairingEngine :: parsePin(text, pin)) {
+    int pin = 0; // initializing the pin variable
+
+    if (!PairingEngine :: parsePin(input, pin)) { // validates the given input and if successful, injects it into "pin"
         return "The PIN is 6 digits.";
     }
 
+    // allocating a new pairing engine in Sender mode, passing pin iwth TLS fingerprint and the peer fingerprint.
     engine = std :: make_unique<PairingEngine>(PairingEngine :: Role :: Sender, pin,
                                                PairingEngine :: fingerprintBytes(Identity :: fingerprint(services.tls.localCertificate())),
                                                PairingEngine :: fingerprintBytes(peerFingerprint));
-    state = State :: Pairing;
-    exchangeTimer.start(services.timeouts.pairTotalMs);
-    driveEngine();
+    state = State :: Pairing; // change the state to pairing
+    exchangeTimer.start(services.timeouts.pairTotalMs); // start timer for the 20 round pairing game
+    driveEngine(); // starts the 20 round pairing game
     return QString();
 }
 
+ // called when the user closes the PIN prompt in UI
 void SendSession :: cancelPairing()
 {
     if (state == State :: WaitingForPin || state == State :: Pairing || state == State :: AwaitPairResult) {
@@ -242,63 +246,73 @@ void SendSession :: cancelPairing()
     }
 }
 
-// Sends what the engine wants to send, then waits (with a short timer) for the other side.
+// asks the pairing engine for the next action
 void SendSession :: driveEngine()
 {
+    // when engine says send commit or open message
     while (engine -> action() == PairingEngine :: Action :: SendCommit || engine -> action() == PairingEngine :: Action :: SendOpen) {
-        socket -> write(Protocol :: encodeFrame(engine -> makeMessage()));
+        socket -> write(Protocol :: encodeFrame(engine -> makeMessage())); // converting the JSON object from makeMessage() into frame(ByteArray) 
     }
 
+    // when engine says pairing done
     if (engine -> action() == PairingEngine :: Action :: Done) {
         state = State :: AwaitPairResult; // all 20 rounds passed on our side: now the receiver's verdict
-    } else if (engine -> action() == PairingEngine :: Action :: Failed) {
+    }
+    // when engine says pairing action failed
+    else if (engine -> action() == PairingEngine :: Action :: Failed) {
         abortWith(friendlyError("pairing_failed"));
         return;
     }
+
+    // stats the deadline timer for the pairing action
     deadline.start(services.timeouts.pairMessageMs);
 }
 
+// handles the messages during the 20 rounds pairing game
 bool SendSession :: handlePairMessage (const QJsonObject &reply)
 {
-    // the receiver may end the exchange with an error instead of the message we expect
+    // receiver has ended the pairing instead of sending the expected pairing message 
     if (reply.value("type").toString() == "pair_result") {
         abortWith(friendlyError(reply.value("code").toString()));
         return false;
     }
-    if (!engine -> accept(reply)) {
+    if (!engine -> accept(reply)) { // validating the reply
         abortWith(friendlyError("pairing_failed"));
         return false;
     }
     driveEngine();
-    return !reported;
+    return !reported; // true
 }
 
+// processes the final response after the 20 rounds pairing game
 bool SendSession :: handlePairResult (const QJsonObject &reply)
 {
+    // stoping the timers since the game is done
     deadline.stop();
     exchangeTimer.stop();
 
+    // checking if the final response is successful or not
     if (reply.value("type").toString() != "pair_result" || reply.value("status").toString() != "ok") {
         abortWith(friendlyError(reply.value("code").toString()));
         return false;
     }
 
-    // save the receiver BEFORE sending the file, so the next transfer needs no PIN
+    // adding the device to the trusted list, if not already there
     const QString problem = services.trust ? services.trust -> add(peerFingerprint, peerName) : QString("no trust list");
-    if (!problem.isEmpty()) {
+    if (!problem.isEmpty()) { // if saving returned any errors
         abortWith("Paired, but the list of paired devices could not be saved: " + problem);
         return false;
     }
 
-    engine.reset();
-    emit paired(peerFingerprint, peerName);
-    emit ready();
+    engine.reset(); // quiting the pairing engine, it's not needed anymore
+    emit paired(peerFingerprint, peerName); // send signal to the UI about the new device
+    emit ready(); // transfer is ready to proceed
     beginFile();
+
     return !reported;
 }
 
-// ---- sending the file (unchanged logic, now started by beginFile) ----
-
+// start with the file transfer process
 void SendSession :: beginFile()
 {
     state = State :: Sending;
@@ -312,7 +326,7 @@ void SendSession :: beginFile()
 
     socket -> write(Protocol :: encodeFrame(header)); // writes the frame onto the connected session socket using Protocol method
 
-    sendMore(); // after writing, make signal to send more bytes to fill the queue
+    sendMore(); // starts queuing the file data on the queue after the header
 }
 
 // function to handle sending of chunks over the limited size queue
@@ -389,7 +403,7 @@ void SendSession :: fail(const QString &reason)
     emit failed(fileName, reason);
 }
 
-// Turns the receiver's error code into a sentence the user can act on.
+// convert the error codes into readable messages
 QString SendSession :: friendlyError (const QString &code) const
 {
     if (code == "pairing_off") {
