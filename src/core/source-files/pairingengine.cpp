@@ -5,14 +5,17 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 
-namespace {
+// this facilitates the 20 rounds pairing game
 
-QByteArray randomBytes (int n)
+namespace { // limits randomBytes() and isHex() to this file
+
+QByteArray randomBytes (int n) // creates ByteArray of n random bytes
 {
     QByteArray bytes(n, '\0');
-    // system() asks the operating system's secure random source (not a seeded, predictable generator)
-    QRandomGenerator :: system() -> fillRange(reinterpret_cast<quint32 *>(bytes.data()), n / 4);
+    QRandomGenerator :: system() -> fillRange(reinterpret_cast<quint32 *>(bytes.data()), n / 4); // 32 bits = 4 bytes; n/4 to help decide how many 32 bit values needed
     return bytes;
+
+    // used for the 20 rounds pairing game
 }
 
 bool isHex (const QString &text, int length)
@@ -21,18 +24,19 @@ bool isHex (const QString &text, int length)
     return text.size() == length && hex.match(text).hasMatch();
 }
 
-} // namespace
+}
 
-PairingEngine :: PairingEngine (Role role, int pin, const QByteArray &senderFingerprint, const QByteArray &receiverFingerprint,
-                                std::function<QByteArray(int)> nonceSource)
+// constructor
+PairingEngine :: PairingEngine (Role role, int pin, const QByteArray &senderFingerprint, const QByteArray &receiverFingerprint, std::function<QByteArray(int)> nonceSource)
     : role(role), pin(pin), fpSender(senderFingerprint), fpReceiver(receiverFingerprint), nonceSource(std :: move(nonceSource))
 {
-    // a PIN outside 0..999999 or a fingerprint that is not 32 bytes can never work: start failed
+    // a pin outside 0 - 999999 or a fingerprint that is not 32 bytes can not work
     if (pin < 0 || pin > maxPin || fpSender.size() != 32 || fpReceiver.size() != 32) {
         failed = true;
     }
 }
 
+// returns the step/ status of the current round
 PairingEngine :: Step PairingEngine :: current() const
 {
     // The order of the 4 steps inside every round, per role (the table from the class comment in the header):
