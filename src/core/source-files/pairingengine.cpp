@@ -36,15 +36,15 @@ PairingEngine :: PairingEngine (Role role, int pin, const QByteArray &senderFing
     }
 }
 
-// returns the step/ status of the current round
+// the order of action according to the role
 PairingEngine :: Step PairingEngine :: current() const
 {
-    // The order of the 4 steps inside every round, per role (the table from the class comment in the header):
     static const Step senderOrder[4]   = { Step :: Commit, Step :: OtherCommit, Step :: Open, Step :: OtherOpen };
     static const Step receiverOrder[4] = { Step :: OtherCommit, Step :: Commit, Step :: OtherOpen, Step :: Open };
     return (role == Role :: Sender ? senderOrder : receiverOrder)[index];
 }
 
+// tells what the engine should do next
 PairingEngine :: Action PairingEngine :: action() const
 {
     if (failed) {
@@ -54,10 +54,14 @@ PairingEngine :: Action PairingEngine :: action() const
         return Action :: Done;
     }
     switch (current()) {
-    case Step :: Commit:      return Action :: SendCommit;
-    case Step :: OtherCommit: return Action :: ExpectCommit;
-    case Step :: Open:        return Action :: SendOpen;
-    case Step :: OtherOpen:   return Action :: ExpectOpen;
+    case Step :: Commit:
+        return Action :: SendCommit;
+    case Step :: OtherCommit:
+        return Action :: ExpectCommit;
+    case Step :: Open:
+        return Action :: SendOpen;
+    case Step :: OtherOpen:
+        return Action :: ExpectOpen;
     }
     return Action :: Failed;
 }
