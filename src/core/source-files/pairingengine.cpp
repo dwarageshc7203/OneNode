@@ -36,7 +36,7 @@ PairingEngine :: PairingEngine (Role role, int pin, const QByteArray &senderFing
     }
 }
 
-// the order of action according to the role
+// the order of action according to the role with index
 PairingEngine :: Step PairingEngine :: current() const
 {
     static const Step senderOrder[4]   = { Step :: Commit, Step :: OtherCommit, Step :: Open, Step :: OtherOpen };
@@ -66,17 +66,17 @@ PairingEngine :: Action PairingEngine :: action() const
     return Action :: Failed;
 }
 
-// bit i of the PIN, most significant of the 20 bits first
+// calculates the PIN bit for the current round
 int PairingEngine :: myBit() const
 {
     return (pin >> (rounds - 1 - round)) & 1;
 }
 
-// SHA-256( "OneNode-pair-v2" || role || fpS || fpR || round(1 byte) || nonce(16) || bit(1 byte) )
+// adding the protocol label, device role, fingerprints, round number, nonce and the bit to be hashed collectively
 QByteArray PairingEngine :: commitFor (bool fromSender, const QByteArray &nonce, int bit) const
 {
     QCryptographicHash hash(QCryptographicHash :: Sha256);
-    hash.addData(QByteArrayView("OneNode-pair-v2"));
+    hash.addData(QByteArrayView("OneNode-v2"));
     hash.addData(QByteArrayView(fromSender ? "S" : "R", 1));
     hash.addData(fpSender);
     hash.addData(fpReceiver);
@@ -94,15 +94,16 @@ bool PairingEngine :: fail()
     return false;
 }
 
+// if all 4 steps of the round are done, move to the next round
 void PairingEngine :: advance()
 {
-    if (++index == 4) { // all 4 steps of this round are done: next round, back to the first step
+    if (++index == 4) {
         index = 0;
         ++round;
     }
 }
 
-// builds the JSON message for the 20 rounds pairing game
+// builds the JSON message for each step of the 20 rounds pairing game
 QJsonObject PairingEngine :: makeMessage()
 {
     QJsonObject message;
@@ -113,9 +114,10 @@ QJsonObject PairingEngine :: makeMessage()
     message["v"] = Protocol :: version;
     message["round"] = round;
 
-    const Step step = current();
+    const Step step = current(); // checking the current step with the the index
     if (step == Step :: Commit) {
-        myNonce = nonceSource ? nonceSource(round) : randomBytes(16); // storing the random and single use hash
+        myNonce = nonceSource ? nonceSource(round) : randomBytes(16); // injecting myNonce with 16 random bytes
+        // nonceSource here is used for the testing environment. Else [myNonce = randomeBytes(16);] is a correct code too
         message["type"] = "pair_commit";
         message["commit"] = QString :: fromLatin1(commitFor(role == Role :: Sender, myNonce, myBit()).toHex());
         advance();
@@ -124,12 +126,13 @@ QJsonObject PairingEngine :: makeMessage()
         message["nonce"] = QString :: fromLatin1(myNonce.toHex());
         advance();
     } else {
-        return QJsonObject(); // called at the wrong moment
+        return QJsonObject(); // for other stages of the round
     }
 
     return message;
 }
 
+// accpeting and advancing the pairing rounds
 bool PairingEngine :: accept (const QJsonObject &message)
 {
     if (failed || round >= rounds) {
@@ -139,30 +142,28 @@ bool PairingEngine :: accept (const QJsonObject &message)
         return fail();
     }
     if (message.value("round").toInt(-1) != round || !message.value("round").isDouble()) {
-        return fail(); // wrong or repeated round number
+        return fail();
     }
 
     const Step step = current();
-    if (step == Step :: OtherCommit) {
-        const QString text = message.value("commit").toString();
-        if (message.value("type").toString() != "pair_commit" || !isHex(text, 64)) {
+    if (step == Step :: OtherCommit) { // handles the other device's commit
+        const QString text = message.value("commit").toString(); // extract the hash of the other device (hashes are hexadecimal btw)
+        if (message.value("type").toString() != "pair_commit" || !isHex(text, 64)) { // validating the hash
             return fail();
         }
-        otherCommit = QByteArray :: fromHex(text.toLatin1());
+        otherCommit = QByteArray :: fromHex(text.toLatin1()); // just converting hash (hex) -> bytes (not dehashing or anything)
         advance();
         return true;
     }
 
-    if (step == Step :: OtherOpen) {
-        const QString text = message.value("nonce").toString();
+    if (step == Step :: OtherOpen) { // handles the other device's nonce reveal
+        const QString text = message.value("nonce").toString(); // extracting the nonce
         if (message.value("type").toString() != "pair_open" || !isHex(text, 32)) {
             return fail();
         }
-        const QByteArray nonce = QByteArray :: fromHex(text.toLatin1());
+        const QByteArray nonce = QByteArray :: fromHex(text.toLatin1()); // other device's nonce into bytes
 
-        // The check that makes the whole thing work: rebuild the other side's commitment from the nonce it just revealed,
-        // using OUR OWN bit of the PIN and OUR OWN view of both fingerprints. It matches only if the other side
-        // used the same bit and saw the same two devices.
+        // checking if the commit is right  by commiting it ourself with the nonce the other device sent and the bit here
         const bool otherIsSender = (role == Role :: Receiver);
         if (commitFor(otherIsSender, nonce, myBit()) != otherCommit) {
             return fail();
@@ -171,20 +172,18 @@ bool PairingEngine :: accept (const QJsonObject &message)
         return true;
     }
 
-    return fail(); // a message arrived while we should be sending
+    return fail();
 }
-
-// ---- PIN helpers ----
 
 int PairingEngine :: generatePin()
 {
-    return static_cast<int>(QRandomGenerator :: system() -> bounded(maxPin + 1)); // bounded() is uniform: no "modulo bias"
+    return static_cast<int>(QRandomGenerator :: system() -> bounded(maxPin + 1)); // values from 0 - 999 999 (and integers)
 }
 
 QString PairingEngine :: formatPin (int pin)
 {
-    const QString digits = QString("%1").arg(pin, 6, 10, QChar('0'));
-    return digits.left(3) + " " + digits.mid(3);
+    const QString digits = QString("%1").arg(pin, 6, 10, QChar('0')); // width of 6, deciaml base 10, zero padding with the pin
+    return digits.left(3) + " " + digits.mid(3); // adding a space between the first 3 and the rest of the PIN digits
 }
 
 bool PairingEngine :: parsePin (const QString &input, int &pin)
@@ -201,7 +200,7 @@ bool PairingEngine :: parsePin (const QString &input, int &pin)
 
 QByteArray PairingEngine :: fingerprintBytes (const QString &hex)
 {
-    if (!isHex(hex.toLower(), 64)) {
+    if (!isHex(hex.toLower(), 64)) { // validating the hex of 64 bytes
         return QByteArray();
     }
     return QByteArray :: fromHex(hex.toLatin1());
