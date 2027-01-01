@@ -206,6 +206,16 @@ private slots:
     {
         server.close();
         server.disconnect(this);
+
+        const auto sockets = server.findChildren<QTcpSocket *>(QString(), Qt :: FindDirectChildrenOnly);
+        for (QTcpSocket *socket : sockets) {
+            socket -> abort();
+        }
+
+        const auto sessions = server.findChildren<ReceiveSession *>(QString(), Qt :: FindDirectChildrenOnly);
+        for (ReceiveSession *session : sessions) {
+            delete session;
+        }
     }
 
     void realTransfer()

@@ -89,6 +89,7 @@ jobs:
         run: cmake -S . -B build
 
       - name: Build
+        id: build
         run: cmake --build build --config Release
 
       - name: Test
@@ -112,14 +113,16 @@ jobs:
           }
       # ---- the Android code talks to the desktop program (both directions, with a PIN) ----
       - name: Java (for the Android interop test)
-        if: runner.os == 'Linux'
+        id: setup_java
+        if: always() && runner.os == 'Linux' && steps.build.outcome == 'success'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Android core against the desktop program
-        if: runner.os == 'Linux'
+        # Keep the cross-platform protocol check running even when the native test step fails.
+        if: always() && runner.os == 'Linux' && steps.build.outcome == 'success' && steps.setup_java.outcome == 'success'
         working-directory: android
         env:
           ONENODE_CLI: ${{ github.workspace }}/build/onenode-cli

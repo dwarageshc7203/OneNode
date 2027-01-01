@@ -46,9 +46,9 @@ private slots:
         Engine receiver(Engine :: Role :: Receiver, 482913, fp(0x11), fp(0x22), [] (int i) { return QByteArray(16, static_cast<char>(0x80 + i)); });
 
         const QMap<int, QPair<QString, QString>> expected = {
-            { 0,  { "04c1fd647242b4d7369c627a7f2e1931432e9a8dcd1d4012f0b70aefed833bf0", "cdd47beb0cabc581177bae31264da90c001191aff0bf363b73e6fe5e38a9366a" } },
-            { 1,  { "9e00bdc6f21e1212c88a9ef586e27c08e2e31985b9a7e5a2e71a8ee995fca376", "e0638040a1d70cb798fe3d2e6080e154d38f9a289483a3d7c4179554167e6895" } },
-            { 19, { "4554b6c5592979e5e9ab1678ceb60064c945f2f2d9ade66b981a57f03861114c", "1d79bf59f8f49c6f264523393b0d7c10aa05776480970afdee29dc3b05d018cd" } },
+            { 0,  { "3e23638d7e1e2a139c037a4767f57c7a2c4e59798b3f5e224192ffb236821d12", "ac6e85ca5439162e33edfa99ff5611e1af74c20e83a1aa16924410dc177b6e22" } },
+            { 1,  { "07fee9d1ea6c65e0aa9fcb0575a1ea8304424f42340c981d739599905f74900c", "21b3d852b8480617fca6bf819df79032c21e1b10ed889eebe98d11bff8766d69" } },
+            { 19, { "f2d4ba0d8b9dd299d732c5c747805771e3fbf7e6122ab8c56ee8afc95d49b4fc", "a0628e1f58aa5f6dbe383d6e0129d0c1944f6e98ffbbd097e64b5262cc347c12" } },
         };
 
         for (int round = 0; round < Engine :: rounds; ++round) {

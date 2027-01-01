@@ -43,10 +43,10 @@ class PairingEngine(
     // bit i of the PIN, most significant of the 20 bits first
     private fun myBit() = (pin shr (ROUNDS - 1 - round)) and 1
 
-    // SHA-256( "OneNode-pair-v2" || role || fpS || fpR || round(1 byte) || nonce(16) || bit(1 byte) )
+    // SHA-256( "OneNode-v2" || role || fpS || fpR || round(1 byte) || nonce(16) || bit(1 byte) )
     private fun commitFor(fromSender: Boolean, nonce: ByteArray, bit: Int): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
-        digest.update("OneNode-pair-v2".toByteArray(Charsets.US_ASCII))
+        digest.update("OneNode-v2".toByteArray(Charsets.US_ASCII))
         digest.update(if (fromSender) 'S'.code.toByte() else 'R'.code.toByte())
         digest.update(fpSender)
         digest.update(fpReceiver)

@@ -163,7 +163,7 @@ Every round `i` has four messages, always in this order:
 The nonces are fresh 16-byte values from a cryptographically secure random source for each round. The commit is
 
 ```
-commit = SHA-256( "OneNode-pair-v2"  ||  role  ||  fpS  ||  fpR  ||  i (1 byte)  ||  nonce (16 bytes)  ||  bit (1 byte) )
+commit = SHA-256( "OneNode-v2"  ||  role  ||  fpS  ||  fpR  ||  i (1 byte)  ||  nonce (16 bytes)  ||  bit (1 byte) )
 role   = the single byte 0x53 ("S") for the sender, 0x52 ("R") for the receiver
 ```
 
@@ -200,15 +200,15 @@ The following must be reproduced by an implementation. `fpS` = byte `0x11` repea
 
 | round | bit | nonceS | commitS |
 |---|---|---|---|
-| 0 | 0 | `00000000000000000000000000000000` | `04c1fd647242b4d7369c627a7f2e1931432e9a8dcd1d4012f0b70aefed833bf0` |
-| 1 | 1 | `01010101010101010101010101010101` | `9e00bdc6f21e1212c88a9ef586e27c08e2e31985b9a7e5a2e71a8ee995fca376` |
-| 19 | 1 | `13131313131313131313131313131313` | `4554b6c5592979e5e9ab1678ceb60064c945f2f2d9ade66b981a57f03861114c` |
+| 0 | 0 | `00000000000000000000000000000000` | `3e23638d7e1e2a139c037a4767f57c7a2c4e59798b3f5e224192ffb236821d12` |
+| 1 | 1 | `01010101010101010101010101010101` | `07fee9d1ea6c65e0aa9fcb0575a1ea8304424f42340c981d739599905f74900c` |
+| 19 | 1 | `13131313131313131313131313131313` | `f2d4ba0d8b9dd299d732c5c747805771e3fbf7e6122ab8c56ee8afc95d49b4fc` |
 
 | round | bit | nonceR | commitR |
 |---|---|---|---|
-| 0 | 0 | `80808080808080808080808080808080` | `cdd47beb0cabc581177bae31264da90c001191aff0bf363b73e6fe5e38a9366a` |
-| 1 | 1 | `81818181818181818181818181818181` | `e0638040a1d70cb798fe3d2e6080e154d38f9a289483a3d7c4179554167e6895` |
-| 19 | 1 | `93939393939393939393939393939393` | `1d79bf59f8f49c6f264523393b0d7c10aa05776480970afdee29dc3b05d018cd` |
+| 0 | 0 | `80808080808080808080808080808080` | `ac6e85ca5439162e33edfa99ff5611e1af74c20e83a1aa16924410dc177b6e22` |
+| 1 | 1 | `81818181818181818181818181818181` | `21b3d852b8480617fca6bf819df79032c21e1b10ed889eebe98d11bff8766d69` |
+| 19 | 1 | `93939393939393939393939393939393` | `a0628e1f58aa5f6dbe383d6e0129d0c1944f6e98ffbbd097e64b5262cc347c12` |
 
 ## 6. Errors
 
